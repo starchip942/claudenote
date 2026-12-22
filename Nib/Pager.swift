@@ -79,6 +79,8 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
         } else if d > 0, !c.isBlank { insertPage() }
     }
 
+    func has(_ id: String) -> Bool { pages.contains { $0.id == id } }
+
     func open(_ id: String, find query: String = "") {
         guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
         show(i, animated: false)

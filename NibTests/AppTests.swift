@@ -13,34 +13,38 @@ final class AppTests: XCTestCase {
         }
     }
 
-    func testStreamIsPutBackTogether() throws {
-        var r = StreamReader()
-        var writing: PageWriting?, text = ""
-        for l in [
-            #"{"type":"message_start","message":{}}"#,
-            #"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
-            #"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"abc"}}"#,
-            #"{"type":"content_block_stop","index":0}"#,
-            #"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
-            #"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Mer"}}"#,
-            #"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"haba"}}"#,
-            #"{"type":"content_block_stop","index":1}"#,
-            #"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t1","name":"write_on_page","input":{}}}"#,
-            #"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"place\":\"here\",\"items\":[{\"type\":\"label\",\"x\":10,"}}"#,
-            #"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"y\":20,\"text\":\"30^\\\\circ\"},{\"x\":1}]}"}}"#,
-            #"{"type":"content_block_stop","index":2}"#,
-            #"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#,
-            #"{"type":"message_stop"}"#,
-        ] {
-            for e in try r.read(Data(l.utf8)) {
-                switch e { case .text(let t): text += t; case .writing(let w): writing = w }
-            }
+    /// The whole trip on the real server, with a throwaway key: share a page, act as Claude, get the writing back.
+    func testClaudeConnectorRoundTrip() async throws {
+        let b = Bridge(key: Bridge.newKey())
+        XCTAssertEqual(b.key.count, 43)
+        func claude(_ tool: String, _ args: [String: Any] = [:]) async throws -> [[String: Any]] {
+            var r = URLRequest(url: URL(string: b.connectorLink)!)
+            r.httpMethod = "POST"
+            r.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": tool, "arguments": args]] as [String: Any])
+            let j = try JSONSerialization.jsonObject(with: try await URLSession.shared.data(for: r).0) as? [String: Any]
+            return (j?["result"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
         }
-        XCTAssertEqual(text, "Merhaba")
-        XCTAssertTrue(r.finished)
-        XCTAssertEqual(r.blocks[0]["signature"] as? String, "abc")
-        XCTAssertEqual(writing?.items.count, 1, "The broken item is skipped and the good one kept")
-        XCTAssertEqual(writing?.items.first?.text, "30^\\circ")
+        let nothing = try await claude("look_at_page")
+        XCTAssertEqual(nothing.count, 1)
+
+        let c = PageController(page: PageInfo(), editor: Editor())
+        c.loadViewIfNeeded()
+        let jpeg = try XCTUnwrap(Bridge.jpeg(c.picture(c.page.rect, width: 1109)))
+        let info = ScreenInfo(notebook: "n", pageId: c.page.id, rect: c.page.rect, w: 1109, h: 1568, line: 30, title: "Deneme", page: 1, part: false, notes: "")
+        try await b.share(info, jpeg: jpeg)
+        let seen = try await claude("look_at_page")
+        XCTAssertEqual(seen.first?["data"] as? String, jpeg.base64EncodedString())
+
+        _ = try await claude("write_on_page", ["place": "here", "items": [["type": "label", "x": 100, "y": 200, "text": "30^\\circ"], ["x": 1]]])
+        let got = try await b.writings(after: 0)
+        XCTAssertEqual(got.count, 1)
+        XCTAssertEqual(got.first?.meta?.pageId, c.page.id)
+        XCTAssertEqual(got.first?.input?.items.count, 1, "The broken item is skipped and the good one kept")
+        let rest = try await b.writings(after: got[0].seq)
+        XCTAssertTrue(rest.isEmpty)
+        await b.stop()
+        let after = try await claude("look_at_page")
+        XCTAssertEqual(after.count, 1)
     }
 
     func testNotesLandInEmptySpace() throws {

@@ -76,6 +76,8 @@ final class PageController: UIViewController, PKCanvasViewDelegate, UIPencilInte
     private let history = UndoManager()
     private var loading = true
     private var inkDirty = false
+    /// Goes up with every change, so sharing knows when to send a new picture.
+    private(set) var version = 0
     private var unread = false
     private var saveTask: Task<Void, Never>?
     private var idleTask: Task<Void, Never>?
@@ -444,6 +446,7 @@ final class PageController: UIViewController, PKCanvasViewDelegate, UIPencilInte
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !loading else { return }
         inkDirty = true
+        version += 1
         unread = true
         if let old = strokesBefore, !history.isUndoing, !history.isRedoing {
             strokesBefore = nil
@@ -472,6 +475,7 @@ final class PageController: UIViewController, PKCanvasViewDelegate, UIPencilInte
     }
 
     func marksChanged() {
+        version += 1
         Disk.save(marks: marks.items, page.id)
         onChange?(page.id)
     }

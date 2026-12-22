@@ -60,9 +60,7 @@ struct EditorView: View {
                         HStack(spacing: 0) { pageCounter; bookmarkButton }.opacity(editor.writing || editor.typing ? 0 : 1).allowsHitTesting(!editor.writing && !editor.typing).animation(.easeOut(duration: 0.25), value: editor.writing)
                         Spacer()
                         if asking {
-                            ClaudePanel(tutor: session.tutor, editor: editor, pickArea: { asking = false; picking = true },
-                                        openSettings: { settings = true }, newPage: { session.pager.insertPage(blank: .dots) },
-                                        close: { asking = false; session.tutor.reset() })
+                            ClaudePanel(session: session, title: notebook?.title ?? "", pickArea: { asking = false; picking = true }, hide: { asking = false })
                                 .transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
                         }
                     }
@@ -104,7 +102,7 @@ struct EditorView: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            BarButton("chevron.left", "Back to notebooks") { editor.page?.marks.endTyping(); session.pager.saveNow(); session.tutor.reset(); close() }
+            BarButton("chevron.left", "Back to notebooks") { editor.page?.marks.endTyping(); session.pager.saveNow(); session.tutor.stop(); close() }
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 Toolbar(editor: editor) { insertMenu }
@@ -119,15 +117,16 @@ struct EditorView: View {
     }
 
     private var claudeButton: some View {
-        Button { asking.toggle(); if !asking { session.tutor.reset() } } label: {
+        Button { asking.toggle() } label: {
             Image(systemName: "text.bubble.fill")
                 .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(asking ? .white : Palette.claude)
+                .foregroundStyle(session.tutor.sharing ? .white : Palette.claude)
                 .frame(width: 44, height: 44)
-                .background(asking ? Palette.claudeFill : Palette.surface, in: Circle())
-                .overlay(Circle().strokeBorder(asking ? .clear : Palette.line, lineWidth: 1))
+                .background(session.tutor.sharing ? Palette.claudeFill : Palette.surface, in: Circle())
+                .overlay(Circle().strokeBorder(session.tutor.sharing ? .clear : Palette.line, lineWidth: 1))
         }
         .accessibilityLabel("Ask Claude")
+        .accessibilityValue(session.tutor.sharing ? "Claude can see this page" : "")
         .accessibilityIdentifier("claude")
         .accessibilityHint("Asks Claude about what's on your screen")
     }

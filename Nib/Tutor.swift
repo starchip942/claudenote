@@ -1,70 +1,130 @@
 import Observation
 import UIKit
 
-/// One conversation about what's on screen. It starts when you tap Claude and ends when you close the panel.
+/// Shares what's on screen with Claude, and puts what Claude writes on the page.
+/// It starts when you tap the orange button and stops when you say so, when you leave, or after half an hour without use.
 @MainActor @Observable
 final class Tutor {
-    enum State: Equatable { case ready, working, done, failed(String) }
-    var state = State.ready
-    var answer = ""
-    /// The part of the page you circled, in page units. Nil means everything on screen.
-    var area: CGRect?
-    @ObservationIgnored private var history: [[String: Any]] = []
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var pageId: String?
+    private(set) var sharing = false
+    private(set) var problem: String?
+    /// How many times Claude has written since you started sharing.
+    private(set) var written = 0
+    /// The part of the page you picked, in page units. Nil means everything on screen.
+    var area: CGRect? { didSet { sent = "" } }
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var sent = ""
+    @ObservationIgnored private var areaPage: String?
+    @ObservationIgnored private var lastUse = Date()
 
-    func reset() {
-        task?.cancel(); task = nil
-        history = []; answer = ""; state = .ready; area = nil; pageId = nil
+    private static var lastSeq: Int {
+        get { UserDefaults.standard.integer(forKey: "lastWriting") }
+        set { UserDefaults.standard.set(newValue, forKey: "lastWriting") }
     }
 
-    func stop() { task?.cancel(); task = nil; state = answer.isEmpty ? .ready : .done }
+    /// Set while sharing, so writing that arrived while iPadOS had closed the app is still collected.
+    static var wasSharing: Date? {
+        get { UserDefaults.standard.object(forKey: "sharingSince") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "sharingSince") }
+    }
 
-    func ask(_ question: String, editor: Editor, newPage: @escaping () -> PageController?) {
-        guard state != .working, let page = editor.page else { return }
-        let rect = (area ?? page.visibleRect).integral.intersection(page.page.rect)
-        guard rect.width > 10, rect.height > 10 else { return }
-        if pageId != page.page.id { history = []; pageId = page.page.id }
-        let size = ClaudeImage.size(width: rect.width, height: rect.height)
-        guard let jpeg = page.picture(rect, width: CGFloat(size.w)).jpegData(compressionQuality: 0.88) else { return }
+    /// The notebook Claude wrote in while Nib was closed, if any.
+    static func waitingNotebook() async -> String? {
+        guard let t = wasSharing, t.timeIntervalSinceNow > -7000 else { return nil }
+        return (try? await Bridge.mine.writings(after: lastSeq))?.compactMap(\.meta?.notebook).last
+    }
 
-        let line = Int(27 * Self.scale(rect) * CGFloat(size.w) / rect.width)
-        var content: [[String: Any]] = pendingToolResults()
-        content.append(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]])
-        content.append(["type": "text", "text": "The picture is \(size.w) x \(size.h) pixels. A line in a note is about \(line) px tall and a calc box about \(line * 2) px. Notes look best \(size.w * 2 / 5) to \(size.w * 7 / 10) px wide.\n\n\(question)"])
-        let messages = history + [["role": "user", "content": content]]
-
-        state = .working; answer = ""
-        let model = ClaudeModel.current, key = Keychain.key, notes = UserDefaults.standard.string(forKey: "teachingNotes") ?? ""
-        task = Task { [weak self] in
-            do {
-                let turn = try await ClaudeClient.ask(messages: messages, key: key, model: model, notes: notes) { [weak self, weak page] e in
-                    guard let self, !Task.isCancelled else { return }
-                    switch e {
-                    case .text(let t): self.answer += t
-                    case .writing(let w):
-                        if w.newPage {
-                            if let p = newPage() { Self.write(w, on: p, rect: CGRect(x: 0, y: 0, width: 1000, height: 1414), pixels: 1000, newPage: newPage) }
-                        } else if let page { Self.write(w, on: page, rect: rect, pixels: CGFloat(size.w), newPage: newPage) }
-                    }
+    func start(_ s: Session, title: @escaping () -> String) {
+        guard !sharing else { return }
+        sharing = true; problem = nil; written = 0; sent = ""; lastUse = Date()
+        Self.wasSharing = Date()
+        loop = Task { [weak self, weak s] in
+            while !Task.isCancelled {
+                guard let self, let s else { return }
+                if UIApplication.shared.applicationState == .active {
+                    await self.sync(s, title: title())
+                    if self.lastUse.timeIntervalSinceNow < -1800 { self.stop(); return }
                 }
-                guard let self, !Task.isCancelled else { return }
-                self.history = messages + [["role": "assistant", "content": turn]]
-                self.answer = self.answer.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.state = .done
-            } catch {
-                guard let self, !Task.isCancelled else { return }
-                self.state = .failed((error as? URLError).map { $0.code == .notConnectedToInternet ? "You're offline. Claude needs the internet, but everything else still works." : $0.localizedDescription } ?? error.localizedDescription)
+                try? await Task.sleep(for: .seconds(2))
             }
         }
     }
 
-    /// The API wants an answer to each tool call before the next question.
-    private func pendingToolResults() -> [[String: Any]] {
-        guard let last = history.last, last["role"] as? String == "assistant", let blocks = last["content"] as? [[String: Any]] else { return [] }
-        return blocks.filter { $0["type"] as? String == "tool_use" }.map {
-            ["type": "tool_result", "tool_use_id": $0["id"] as? String ?? "", "content": "Written on the page. The student may have moved or changed it since."]
+    func stop() {
+        guard sharing else { return }
+        loop?.cancel(); loop = nil
+        sharing = false; area = nil; problem = nil
+        Self.wasSharing = nil
+        Task { await Bridge.mine.stop() }
+    }
+
+    /// Sends the page if it changed, then picks up anything Claude wrote.
+    func sync(_ s: Session, title: String) async {
+        do {
+            if !s.editor.writing { try await send(s, title: title) }
+            for w in try await Bridge.mine.writings(after: Self.lastSeq) {
+                guard !Task.isCancelled else { return }
+                if let m = w.meta, m.notebook != s.id { continue }
+                apply(w, s)
+                Self.lastSeq = max(Self.lastSeq, w.seq)
+            }
+            problem = nil
+        } catch is CancellationError {
+        } catch let e as URLError where e.code == .cancelled {
+        } catch let e as URLError where e.code == .notConnectedToInternet {
+            problem = "You're offline. Claude needs the internet, but everything else still works."
+        } catch {
+            problem = "Nib can't reach Claude's connector right now. It keeps trying."
         }
+    }
+
+    private func send(_ s: Session, title: String) async throws {
+        guard let page = s.editor.page else { return }
+        if area != nil, let p = areaPage, p != page.page.id { area = nil }
+        areaPage = page.page.id
+        let rect = (area ?? page.visibleRect).integral.intersection(page.page.rect)
+        guard rect.width > 10, rect.height > 10 else { return }
+        let look = "\(page.page.id) \(page.version) \(rect)"
+        guard look != sent else { return }
+        var size = ClaudeImage.size(width: rect.width, height: rect.height)
+        var jpeg = Bridge.jpeg(page.picture(rect, width: CGFloat(size.w)))
+        if jpeg == nil {
+            size = (size.w * 3 / 4, size.h * 3 / 4)
+            jpeg = Bridge.jpeg(page.picture(rect, width: CGFloat(size.w)), limit: 110_000)
+        }
+        guard let jpeg else { return }
+        let info = ScreenInfo(notebook: s.id, pageId: page.page.id, rect: rect, w: size.w, h: size.h,
+                              line: Int(27 * Self.scale(rect) * CGFloat(size.w) / rect.width), title: title, page: s.editor.index + 1,
+                              part: area != nil, notes: String((UserDefaults.standard.string(forKey: "teachingNotes") ?? "").prefix(1500)))
+        try await Bridge.mine.share(info, jpeg: jpeg)
+        sent = look
+        lastUse = Date()
+    }
+
+    func apply(_ w: Bridge.Writing, _ s: Session) {
+        guard let input = w.input, let m = w.meta, s.pager.has(m.pageId) else { return }
+        if s.editor.page?.page.id != m.pageId { s.pager.open(m.pageId) }
+        guard let page = s.editor.page else { return }
+        let more = { s.pager.insertPage(blank: .dots) }
+        if input.newPage {
+            if let p = more() { Self.write(input, on: p, rect: CGRect(x: 0, y: 0, width: 1000, height: 1414), pixels: 1000, newPage: more) }
+        } else {
+            Self.write(input, on: page, rect: m.rect, pixels: CGFloat(m.w), newPage: more)
+        }
+        written += 1
+        lastUse = Date()
+    }
+
+    /// Opens Claude with the question typed in. The page is sent first, so it's there when Claude looks.
+    func ask(_ question: String, _ s: Session, title: String) async {
+        lastUse = Date()
+        await sync(s, title: title)
+        guard problem == nil else { return }
+        let q = "Look at my page in Nib. " + question
+        var c = URLComponents(string: "claude://claude.ai/new")!
+        c.queryItems = [URLQueryItem(name: "q", value: q)]
+        if let u = c.url, await UIApplication.shared.open(u) { return }
+        c.scheme = "https"
+        if let u = c.url { await UIApplication.shared.open(u) }
     }
 
     /// Zoomed in, the student is working small, so Claude writes smaller too.
