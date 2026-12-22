@@ -1,27 +1,67 @@
 import PencilKit
 import UIKit
 
-/// The paper: drawn in tiles, so it stays sharp when you zoom without redrawing the whole page.
+/// The paper. The whole page is one picture, so it never shows gaps. When you zoom in, sharp tiles
+/// are laid over it, and until a tile is ready you simply see the picture underneath.
 final class PaperView: UIView {
-    final class Tiles: CATiledLayer { override class func fadeDuration() -> CFTimeInterval { 0 } }
-    override class var layerClass: AnyClass { Tiles.self }
+    private final class Tiles: UIView {
+        final class Layer: CATiledLayer { override class func fadeDuration() -> CFTimeInterval { 0 } }
+        override class var layerClass: AnyClass { Layer.self }
+        let page: PageInfo
+        init(_ page: PageInfo) {
+            self.page = page
+            super.init(frame: page.rect)
+            let t = layer as! CATiledLayer
+            t.levelsOfDetail = 1
+            t.levelsOfDetailBias = 3
+            t.tileSize = CGSize(width: 1024, height: 1024)
+            backgroundColor = .clear
+            isOpaque = false
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func draw(_ rect: CGRect) {
+            guard let cg = UIGraphicsGetCurrentContext() else { return }
+            PageRenderer.drawPaper(page, in: cg)
+        }
+    }
+
+    private static let queue = DispatchQueue(label: "nib.paper", qos: .userInitiated)
     private let page: PageInfo
+    private let picture = UIImageView()
+    private var tiles: Tiles?
+    private var drawnWidth: CGFloat = 0
 
     init(page: PageInfo) {
         self.page = page
         super.init(frame: page.rect)
-        let t = layer as! CATiledLayer
-        t.levelsOfDetail = 1
-        t.levelsOfDetailBias = 3
-        t.tileSize = CGSize(width: 1024, height: 1024)
         backgroundColor = .white
         isUserInteractionEnabled = false
+        picture.frame = bounds
+        addSubview(picture)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func draw(_ rect: CGRect) {
-        guard let cg = UIGraphicsGetCurrentContext() else { return }
-        PageRenderer.drawPaper(page, in: cg)
+    /// Draws the page to match the screen exactly.
+    func draw(pixelWidth: CGFloat) {
+        let w = min(2800, pixelWidth.rounded())
+        guard w > 0, w != drawnWidth else { return }
+        drawnWidth = w
+        let page = page
+        Self.queue.async { [weak self] in
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1; f.opaque = true; f.preferredRange = .standard
+            let k = w / page.size.width
+            let image = UIGraphicsImageRenderer(size: CGSize(width: w, height: (page.size.height * k).rounded()), format: f).image { ctx in
+                ctx.cgContext.scaleBy(x: k, y: k)
+                PageRenderer.drawPaper(page, in: ctx.cgContext)
+            }
+            DispatchQueue.main.async { if let self, self.drawnWidth == w { self.picture.image = image } }
+        }
+    }
+
+    func sharpen(_ on: Bool) {
+        if on, tiles == nil { let t = Tiles(page); addSubview(t); tiles = t }
+        if !on { tiles?.removeFromSuperview(); tiles = nil }
     }
 }
 
@@ -161,6 +201,7 @@ final class PageController: UIViewController, PKCanvasViewDelegate, UIPencilInte
         let zoomed = laidOutWidth > 0 ? canvas.zoomScale / (laidOutWidth / PageInfo.width) : 1
         let top = laidOutWidth > 0 ? (canvas.contentOffset.y + canvas.contentInset.top) / canvas.zoomScale : 0
         laidOutWidth = b.width
+        paper.draw(pixelWidth: b.width * traitCollection.displayScale)
         canvas.minimumZoomScale = min(fit, (b.height - topRoom - 24) / page.size.height)
         canvas.maximumZoomScale = fit * 5
         canvas.zoomScale = fit * zoomed
@@ -232,7 +273,10 @@ final class PageController: UIViewController, PKCanvasViewDelegate, UIPencilInte
         if over > 0 { canvas.setContentOffset(CGPoint(x: canvas.contentOffset.x, y: canvas.contentOffset.y + over), animated: true) }
     }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { if !loading { layoutPage() } }
-    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { marks.sharpen(zoom: scale) }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        marks.sharpen(zoom: scale)
+        paper.sharpen(scale > canvas.bounds.width / PageInfo.width * 1.15)
+    }
 
     /// The part of the page on screen, in page units.
     var visibleRect: CGRect {

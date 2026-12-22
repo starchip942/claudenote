@@ -108,7 +108,7 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
         library.update(notebookId, touch: false) { $0.lastPage = i }
         // Keep a few pages around so undo still works when you flip back.
         for (id, vc) in cache where vc !== c && vc.parent == nil {
-            if let j = pages.firstIndex(where: { $0.id == id }), abs(j - i) <= 3 { continue }
+            if let j = pages.firstIndex(where: { $0.id == id }), abs(j - i) <= 2 { continue }
             if id == draft?.id { continue }
             vc.save()
             cache[id] = nil
