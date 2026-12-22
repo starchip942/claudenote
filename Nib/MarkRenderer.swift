@@ -183,7 +183,7 @@ enum MarkRenderer {
             var r = CGRect(from: m.points[0], to: m.points[1])
             r.size.width *= progress
             cg.saveGState()
-            cg.setFillColor(UIColor(hex: "#3CC796").withAlphaComponent(0.28).cgColor)
+            cg.setFillColor(UIColor(hex: "#FF9A3D").withAlphaComponent(0.28).cgColor)
             cg.addPath(CGPath(roundedRect: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2), transform: nil))
             cg.fillPath()
             cg.restoreGState()

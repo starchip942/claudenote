@@ -148,7 +148,7 @@ struct ClaudePanel: View {
 }
 
 extension Notification.Name { static let claudeKeyChanged = Notification.Name("claudeKeyChanged") }
-extension Palette { static let claudeFill = Color(uiColor: claudeUI) }
+extension Palette { static let claudeFill = Color(uiColor: UIColor(hex: "#D25A10")) }
 
 struct RowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.background(configuration.isPressed ? Palette.well : .clear) }

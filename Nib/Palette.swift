@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Paper is white, the desk is a cool grey, and there is one accent: blue ink.
-/// Green belongs to Claude, so you can always tell whose writing is whose.
+/// Orange belongs to Claude, so you can always tell whose writing is whose.
 enum Palette {
     static let deskUI = dynamic("#E3E7EA", "#15181C")
     static let surfaceUI = dynamic("#FFFFFF", "#24292F")
@@ -15,8 +15,8 @@ enum Palette {
     static let line = Color(uiColor: dynamic("#D3D9DE", "#3A424A"))
     static let accentUI = dynamic("#2747B0", "#8FA8FF")
     static let accent = Color(uiColor: accentUI)
-    static let claudeUI = UIColor(hex: "#0A7D5C")
-    static let claude = Color(uiColor: dynamic("#0A7D5C", "#4CC39B"))
+    static let claudeUI = UIColor(hex: "#C2500F")
+    static let claude = Color(uiColor: dynamic("#DD6414", "#FF9A52"))
 
     static func dynamic(_ light: String, _ dark: String) -> UIColor {
         let l = UIColor(hex: light), d = UIColor(hex: dark)

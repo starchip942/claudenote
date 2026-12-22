@@ -30,6 +30,7 @@ jobs:
           go b-page -demo -open
           go c-answer -demo -open -answer
           go d-pdf -demo -pdf
+          xcrun simctl ui $ID appearance dark; go e-dark -demo -open -answer; xcrun simctl ui $ID appearance light
           cp ~/Library/Logs/DiagnosticReports/Nib* look/ 2>/dev/null || true
       - name: Test on a simulated iPad
         run: |

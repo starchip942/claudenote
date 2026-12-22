@@ -120,14 +120,14 @@ struct EditorView: View {
 
     private var claudeButton: some View {
         Button { asking.toggle(); if !asking { session.tutor.reset() } } label: {
-            Text("Claude")
-                .font(.system(size: 16, weight: .semibold))
+            Image(systemName: "text.bubble.fill")
+                .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(asking ? .white : Palette.claude)
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .background(asking ? Palette.claude : Palette.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(asking ? .clear : Palette.line, lineWidth: 1))
+                .frame(width: 44, height: 44)
+                .background(asking ? Palette.claudeFill : Palette.surface, in: Circle())
+                .overlay(Circle().strokeBorder(asking ? .clear : Palette.line, lineWidth: 1))
         }
+        .accessibilityLabel("Ask Claude")
         .accessibilityIdentifier("claude")
         .accessibilityHint("Asks Claude about what's on your screen")
     }
