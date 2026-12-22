@@ -189,8 +189,10 @@ final class MarksOverlay: UIView, UIEditMenuInteractionDelegate, UITextViewDeleg
     }
 
     func item(at p: CGPoint) -> Mark? {
-        let order = visibleItems.filter { !$0.isUnder }.reversed() + visibleItems.filter(\.isUnder).reversed()
-        return order.first { m in
+        // Topmost first; pictures lie under everything else.
+        let top: [Mark] = Array(visibleItems.reversed())
+        let order: [Mark] = top.filter { !$0.isUnder } + top.filter { $0.isUnder }
+        return order.first { (m: Mark) -> Bool in
             let b = MarkRenderer.bounds(m)
             guard b.insetBy(dx: -6, dy: -6).contains(p) else { return false }
             // Shapes are picked by their line, so a big circle doesn't cover what's inside it.
