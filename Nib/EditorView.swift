@@ -87,7 +87,7 @@ struct EditorView: View {
                 else { library.problem = "That photo couldn't be loaded." }
             }
         }
-        .fullScreenCover(isPresented: $scanning) { Scanner { images in for i in images { editor.page?.addPicture(i) } }.ignoresSafeArea() }
+        .fullScreenCover(isPresented: $scanning) { PaperScanner { images in for i in images { editor.page?.addPicture(i) } }.ignoresSafeArea() }
         .fileImporter(isPresented: $addingPDF, allowedContentTypes: [.pdf]) { r in
             if case .success(let url) = r, let p = library.pages(fromPDF: url) { session.pager.insert(p) }
         }
@@ -245,7 +245,7 @@ struct BarButton: View {
 // MARK: - Toolbar
 
 /// The system document scanner, which finds the paper's edges and flattens it.
-struct Scanner: UIViewControllerRepresentable {
+struct PaperScanner: UIViewControllerRepresentable {
     let done: ([UIImage]) -> Void
     @Environment(\.dismiss) private var dismiss
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -257,8 +257,8 @@ struct Scanner: UIViewControllerRepresentable {
     func updateUIViewController(_ c: VNDocumentCameraViewController, context: Context) {}
 
     final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
-        let owner: Scanner
-        init(_ o: Scanner) { owner = o }
+        let owner: PaperScanner
+        init(_ o: PaperScanner) { owner = o }
         func documentCameraViewController(_ c: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
             owner.done((0..<scan.pageCount).map(scan.imageOfPage))
             owner.dismiss()
