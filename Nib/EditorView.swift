@@ -171,9 +171,9 @@ struct EditorView: View {
             Button {
                 session.pager.saveNow()
                 guard let n = notebook else { return }
-                Task.detached {
-                    let url = try? PageRenderer.pdf(n.pages, title: n.title)
-                    await MainActor.run { if let url { export = SharedFile(url: url) } else { library.problem = "The PDF couldn't be made. Check that your iPad has free space." } }
+                Task {
+                    if let url = await PageRenderer.background({ try? PageRenderer.pdf(n.pages, title: n.title) }) { export = SharedFile(url: url) }
+                    else { library.problem = "The PDF couldn't be made. Check that your iPad has free space." }
                 }
             } label: { Label("Share as PDF", systemImage: "square.and.arrow.up") }
             Divider()
@@ -281,7 +281,7 @@ struct Toolbar<Insert: View>: View {
             tool(.eraser, "eraser", "Eraser")
             tool(.lasso, "lasso", "Select")
             tool(.text, "textformat", "Text")
-            tool(.tape, "rectangle.fill", "Tape")
+            tool(.tape, "eye.slash", "Tape")
             insert()
             if editor.tool == .pen || editor.tool == .highlighter {
                 rule

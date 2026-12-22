@@ -2,6 +2,14 @@ import PencilKit
 import UIKit
 
 enum PageRenderer {
+    /// Ink is always drawn here, one picture at a time. PencilKit waits for other background work while it draws,
+    /// so drawing from Swift's shared task threads can lock up the whole app.
+    static let queue = DispatchQueue(label: "nib.draw", qos: .userInitiated)
+
+    static func background<T>(_ work: @escaping () -> T) async -> T {
+        await withCheckedContinuation { c in queue.async { c.resume(returning: autoreleasepool { work() }) } }
+    }
+
     static func drawPaper(_ page: PageInfo, in cg: CGContext, pattern: Bool = true) {
         cg.setFillColor(UIColor.white.cgColor)
         cg.fill(page.rect)

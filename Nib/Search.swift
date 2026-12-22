@@ -27,7 +27,7 @@ enum PageReader {
         queue.async {
             let out = Disk.indexURL(page.id, "ink")
             guard !ink.strokes.isEmpty else { try? FileManager.default.removeItem(at: out); return }
-            let img = PageRenderer.image(PageInfo(height: page.height, paper: .blank), ink: ink, marks: [], rect: page.rect, pixelWidth: 2000)
+            let img = PageRenderer.queue.sync { PageRenderer.image(PageInfo(height: page.height, paper: .blank), ink: ink, marks: [], rect: page.rect, pixelWidth: 2000) }
             guard let cg = img.cgImage else { return }
             let r = VNRecognizeTextRequest()
             r.recognitionLevel = .accurate

@@ -186,9 +186,8 @@ struct PageThumb: View {
         .shadow(color: .black.opacity(0.08), radius: 5, y: 3)
         .task(id: "\(page.id)\(page.paper.rawValue)\(library.previewVersion[page.id] ?? 0)") {
             let p = page
-            image = await Task.detached(priority: .utility) {
-                PageRenderer.image(p, ink: Disk.loadInk(p.id), marks: Disk.loadMarks(p.id), rect: p.rect, pixelWidth: 460)
-            }.value
+            let picture = await PageRenderer.background { PageRenderer.image(p, ink: Disk.loadInk(p.id), marks: Disk.loadMarks(p.id), rect: p.rect, pixelWidth: 460) }
+            if !Task.isCancelled { image = picture }
         }
         .accessibilityHidden(true)
     }
@@ -328,9 +327,9 @@ struct PageOverview: View {
 
     private func share() {
         let p = pages.filter { picked.contains($0.id) }, t = library.notebook(notebookId)?.title ?? "Pages"
-        Task.detached {
-            let url = try? PageRenderer.pdf(p, title: t)
-            await MainActor.run { if let url { export = SharedFile(url: url) } }
+        Task {
+            if let url = await PageRenderer.background({ try? PageRenderer.pdf(p, title: t) }) { export = SharedFile(url: url) }
+            else { library.problem = "The PDF couldn't be made. Check that your iPad has free space." }
         }
     }
 
