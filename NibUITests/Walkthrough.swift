@@ -33,8 +33,8 @@ final class Walkthrough: XCTestCase {
         sleep(1); shot("6-moved")
         XCTAssertTrue(app.buttons["undo"].isEnabled)
         app.buttons["claude"].tap(); sleep(1); shot("7-claude-panel")
-        if app.buttons["claude.added"].exists { app.buttons["claude.added"].tap() }
-        sleep(4); shot("7b-claude-ask")
+        if app.buttons["claude.open"].exists { app.buttons["claude.open"].tap(); sleep(12); shot("7a-claude-connect"); app.buttons["claude.added"].tap() }
+        sleep(12); shot("7b-claude-chat")
         XCTAssertTrue(app.staticTexts["Claude can see this page"].exists)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2); shot("8-landscape")

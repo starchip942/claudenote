@@ -114,17 +114,12 @@ final class Tutor {
         lastUse = Date()
     }
 
-    /// Opens Claude with the question typed in. The page is sent first, so it's there when Claude looks.
-    func ask(_ question: String, _ s: Session, title: String) async {
+    /// For chatting in the Claude app itself. The page is sent first, so it's there when Claude looks.
+    func openApp(_ s: Session, title: String) async {
         lastUse = Date()
         await sync(s, title: title)
-        guard problem == nil else { return }
-        let q = "Look at my page in Nib. " + question
-        var c = URLComponents(string: "claude://claude.ai/new")!
-        c.queryItems = [URLQueryItem(name: "q", value: q)]
-        if let u = c.url, await UIApplication.shared.open(u) { return }
-        c.scheme = "https"
-        if let u = c.url { await UIApplication.shared.open(u) }
+        if await UIApplication.shared.open(URL(string: "claude://claude.ai/new")!) { return }
+        await UIApplication.shared.open(ClaudeChat.home)
     }
 
     /// Zoomed in, the student is working small, so Claude writes smaller too.
