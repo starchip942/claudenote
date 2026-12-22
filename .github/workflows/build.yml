@@ -3,7 +3,7 @@ on: { push: { branches: [main] }, workflow_dispatch: {} }
 concurrency: { group: build, cancel-in-progress: true }
 jobs:
   ipad:
-    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15, macos-15-intel, macos-14] } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15, macos-15-intel] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
     steps:
@@ -27,9 +27,10 @@ jobs:
             P=$(pgrep -f 'Nib.app/Nib' | head -1); ps -o %cpu,rss,time -p $P > look/$n.txt; sample $P 3 -mayDie >> look/$n.txt 2>&1
             xcrun simctl io $ID screenshot look/$n.png; }
           go a-library -demo
+          xcrun simctl uninstall $ID com.hydrolabs.nib; xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/Nib.app
           go b-page -demo -open
           go c-answer -demo -open -answer
-          go d-pdf -demo -pdf
+          go d-pdf -demo -pdf -answer
           xcrun simctl ui $ID appearance dark; go e-dark -demo -open -answer; xcrun simctl ui $ID appearance light
           cp ~/Library/Logs/DiagnosticReports/Nib* look/ 2>/dev/null || true
       - name: Test on a simulated iPad

@@ -240,7 +240,7 @@ struct PageOverview: View {
                 }
             }
         }
-        .presentationDetents([.large])
+        .presentationSizing(.page)
         .sheet(item: $export) { ShareSheet(items: [$0.url]) }
         .task {
             let p = pages

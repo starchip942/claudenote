@@ -48,12 +48,24 @@ final class AppTests: XCTestCase {
         var map = SpaceMap(cols: 50, rows: 70, cell: 20, filled: Array(repeating: false, count: 3500))
         map.fill(x: 0, y: 0, w: 1000, h: 500)
         let w = try JSONDecoder().decode(PageWriting.self, from: Data(Demo.sample.utf8))
-        let marks = Tutor.place(Tutor.convert(w, rect: page.rect, pixels: 1000, page: page), space: map, page: page)
+        let (marks, homeless) = Tutor.place(Tutor.convert(w, rect: page.rect, pixels: 1000, page: page), space: map, page: page)
+        XCTAssertTrue(homeless.isEmpty)
         XCTAssertEqual(marks.count, 3)
         let note = MarkRenderer.bounds(marks.first { $0.kind == .note }!), hint = MarkRenderer.bounds(marks.first { $0.kind == .hint }!)
         XCTAssertGreaterThanOrEqual(note.minY, 500)
         XCTAssertFalse(note.intersects(hint))
         XCTAssertTrue(page.rect.contains(note))
+    }
+
+    func testANoteNeverCoversAFullPage() throws {
+        let page = PageInfo()
+        // A worksheet: lines of print with gaps too small for the note.
+        var map = SpaceMap(cols: 50, rows: 70, cell: 20, filled: Array(repeating: false, count: 3500))
+        for y in stride(from: 0.0, to: 1400, by: 180) { map.fill(x: 60, y: y, w: 880, h: 40) }
+        let w = try JSONDecoder().decode(PageWriting.self, from: Data(Demo.sample.utf8))
+        let (marks, homeless) = Tutor.place(Tutor.convert(w, rect: page.rect, pixels: 1000, page: page), space: map, page: page)
+        XCTAssertEqual(homeless.map(\.kind), [.note])
+        XCTAssertFalse(marks.contains { $0.kind == .note })
     }
 
     func testMovingANoteCanBeUndone() {

@@ -57,7 +57,7 @@ struct EditorView: View {
                         .animation(.easeOut(duration: 0.25), value: editor.writing)
                     Spacer(minLength: 0)
                     HStack(alignment: .bottom) {
-                        HStack(spacing: 0) { pageCounter; bookmarkButton }.opacity(editor.writing ? 0 : 1).allowsHitTesting(!editor.writing).animation(.easeOut(duration: 0.25), value: editor.writing)
+                        HStack(spacing: 0) { pageCounter; bookmarkButton }.opacity(editor.writing || editor.typing ? 0 : 1).allowsHitTesting(!editor.writing && !editor.typing).animation(.easeOut(duration: 0.25), value: editor.writing)
                         Spacer()
                         if asking {
                             ClaudePanel(tutor: session.tutor, editor: editor, pickArea: { asking = false; picking = true },

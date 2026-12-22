@@ -58,7 +58,7 @@ enum Demo {
         guard CommandLine.arguments.contains("-answer") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             guard let page = s.editor.page, let w = try? JSONDecoder().decode(PageWriting.self, from: Data(sample.utf8)) else { return }
-            Tutor.write(w, on: page, rect: page.page.rect, pixels: 1000)
+            Tutor.write(w, on: page, rect: page.page.rect, pixels: 1000) { s.pager.insertPage(blank: .dots) }
         }
     }
 

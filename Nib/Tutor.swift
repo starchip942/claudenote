@@ -44,8 +44,8 @@ final class Tutor {
                     case .text(let t): self.answer += t
                     case .writing(let w):
                         if w.newPage {
-                            if let p = newPage() { Self.write(w, on: p, rect: CGRect(x: 0, y: 0, width: 1000, height: 1414), pixels: 1000) }
-                        } else if let page { Self.write(w, on: page, rect: rect, pixels: CGFloat(size.w)) }
+                            if let p = newPage() { Self.write(w, on: p, rect: CGRect(x: 0, y: 0, width: 1000, height: 1414), pixels: 1000, newPage: newPage) }
+                        } else if let page { Self.write(w, on: page, rect: rect, pixels: CGFloat(size.w), newPage: newPage) }
                     }
                 }
                 guard let self, !Task.isCancelled else { return }
@@ -70,10 +70,24 @@ final class Tutor {
     /// Zoomed in, the student is working small, so Claude writes smaller too.
     static func scale(_ rect: CGRect) -> CGFloat { min(1, max(0.5, rect.width / PageInfo.width * 1.1)) }
 
-    static func write(_ w: PageWriting, on page: PageController, rect: CGRect, pixels: CGFloat) {
+    /// Shapes stay on the figure. A note with no empty space to go to moves to a fresh page, never over the question.
+    @discardableResult
+    static func write(_ w: PageWriting, on page: PageController, rect: CGRect, pixels: CGFloat, newPage: () -> PageController?) -> Bool {
         page.loadViewIfNeeded()
-        let marks = convert(w, rect: rect, pixels: pixels, page: page.page)
-        page.marks.add(place(marks, space: page.space(), page: page.page))
+        let (here, homeless) = place(convert(w, rect: rect, pixels: pixels, page: page.page), space: page.space(), page: page.page)
+        page.marks.add(here)
+        guard !homeless.isEmpty, let next = newPage() else { return false }
+        next.loadViewIfNeeded()
+        var y: CGFloat = 90
+        next.marks.add(homeless.map { m in
+            var m = m
+            m.width *= 1 / m.scale; m.scale = 1
+            m.width = min(820, max(560, m.width))
+            m.origin = CGPoint(x: 90, y: y)
+            y += MarkRenderer.bounds(m).height + 30
+            return m
+        })
+        return true
     }
 
     static func convert(_ w: PageWriting, rect: CGRect, pixels: CGFloat, page: PageInfo) -> [Mark] {
@@ -104,33 +118,35 @@ final class Tutor {
         }
     }
 
-    /// Slides notes into the nearest empty space, so they never cover your writing or the question.
-    static func place(_ marks: [Mark], space: SpaceMap, page: PageInfo) -> [Mark] {
+    /// Slides notes into the nearest empty space. Returns the ones that fit nowhere separately.
+    static func place(_ marks: [Mark], space: SpaceMap, page: PageInfo) -> (placed: [Mark], homeless: [Mark]) {
         var space = space
         for m in marks where !m.isText && m.kind != .highlight {
             let b = MarkRenderer.bounds(m)
             if b.width * b.height < 60_000 { space.fill(x: b.minX, y: b.minY, w: b.width, h: b.height) }
         }
-        return marks.map { m in
-            guard m.kind == .note || m.kind == .hint else { return m }
-            var best = m, box = MarkRenderer.bounds(m), found = false
-            for k in [1, 0.8, 0.65] as [CGFloat] {
+        var placed: [Mark] = [], homeless: [Mark] = []
+        for m in marks {
+            guard m.kind == .note || m.kind == .hint else { placed.append(m); continue }
+            var fit: Mark?
+            // Try it as asked, then wider and flatter, narrower, and a little smaller.
+            for (width, text) in [(1, 1), (1.5, 1), (0.75, 1), (1.6, 0.85), (0.9, 0.85)] as [(CGFloat, CGFloat)] {
                 var t = m
-                t.width = m.width * k
-                box = MarkRenderer.bounds(t)
-                if let p = space.spot(x: box.minX, y: box.minY, w: box.width + 10, h: box.height + 10) {
-                    t.origin = CGPoint(x: p.x + 5, y: p.y + 5); best = t; found = true
+                t.scale = m.scale * text
+                t.width = min(PageInfo.width - 40, m.width * width)
+                let b = MarkRenderer.bounds(t)
+                if let p = space.spot(x: b.minX, y: b.minY, w: b.width + 10, h: b.height + 10) {
+                    t.origin = CGPoint(x: p.x + 5, y: p.y + 5)
+                    fit = t
                     break
                 }
+                if m.kind == .hint { break }
             }
-            if !found {
-                box = MarkRenderer.bounds(m)
-                best.origin.x = min(max(5, m.origin.x), max(5, page.size.width - box.width - 5))
-                best.origin.y = min(max(5, m.origin.y), max(5, page.size.height - box.height - 5))
-            }
-            let b = MarkRenderer.bounds(best)
+            guard let fit else { homeless.append(m); continue }
+            let b = MarkRenderer.bounds(fit)
             space.fill(x: b.minX, y: b.minY, w: b.width, h: b.height)
-            return best
+            placed.append(fit)
         }
+        return (placed, homeless)
     }
 }

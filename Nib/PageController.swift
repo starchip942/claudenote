@@ -457,6 +457,7 @@ final class PageController: UIViewController, PKCanvasViewDelegate, UIPencilInte
     }
 
     func edit(_ m: Mark) { editor?.editing = m }
+    func typing(_ on: Bool) { editor?.typing = on }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { g === tap }
 }

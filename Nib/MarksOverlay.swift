@@ -338,6 +338,11 @@ final class MarksOverlay: UIView, UIEditMenuInteractionDelegate, UITextViewDeleg
         return UIMenu(children: a)
     }
 
+    func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor c: UIEditMenuConfiguration) -> CGRect {
+        guard let id = selected, let v = views[id] else { return .null }
+        return onScreen(MarkRenderer.bounds(v.mark)).insetBy(dx: 0, dy: -8)
+    }
+
     private func rescale(_ id: String, _ k: CGFloat) {
         set(change(id) { $0.scale = min(4, max(0.35, $0.scale * k)); if $0.kind != .label { $0.width = min(PageInfo.width - 10, $0.width * k) } }, name: "Text Size")
         DispatchQueue.main.async { [weak self] in self?.openMenu() }
@@ -375,12 +380,14 @@ final class MarksOverlay: UIView, UIEditMenuInteractionDelegate, UITextViewDeleg
         field = f
         addSubview(f)
         styleField()
+        owner?.typing(true)
         f.becomeFirstResponder()
     }
 
     func endTyping() {
         guard let f = field, var m = fieldMark else { return }
         field = nil; fieldMark = nil
+        owner?.typing(false)
         let text = f.text.trimmingCharacters(in: .whitespacesAndNewlines)
         f.delegate = nil
         f.resignFirstResponder()

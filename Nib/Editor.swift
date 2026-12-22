@@ -60,6 +60,7 @@ final class Editor {
     @ObservationIgnored private var beforeEraser = Tool.pen
     var settings = ToolSettings.load() { didSet { if settings != oldValue { settings.save(); page?.applyTool() } } }
     var writing = false
+    var typing = false
     var canUndo = false
     var canRedo = false
     var index = 0

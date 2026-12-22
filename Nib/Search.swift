@@ -59,7 +59,7 @@ enum Finder {
             if searchKey(n.title).contains(q) { out.append(SearchHit(notebook: n, page: nil, number: 0, snippet: "")) }
             for (i, p) in n.pages.enumerated() {
                 let typed = ((try? Data(contentsOf: Disk.marksURL(p.id))).flatMap { try? JSONDecoder().decode([Mark].self, from: $0) } ?? [])
-                    .flatMap(\.steps).map { $0.say + " " + $0.calc }.joined(separator: "\n")
+                    .flatMap(\.steps).map(\.say).joined(separator: "\n")
                 for text in [typed, read(p.id, "pdf"), read(p.id, "ink")] where !text.isEmpty {
                     if let line = text.components(separatedBy: .newlines).first(where: { searchKey($0).contains(q) }) {
                         out.append(SearchHit(notebook: n, page: p, number: i + 1, snippet: String(line.trimmingCharacters(in: .whitespaces).prefix(140))))
@@ -123,6 +123,7 @@ struct SearchView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .presentationSizing(.page)
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
