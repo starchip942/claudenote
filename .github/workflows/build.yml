@@ -3,10 +3,12 @@ on: { push: { branches: [main] }, workflow_dispatch: {} }
 concurrency: { group: build, cancel-in-progress: true }
 jobs:
   ipad:
-    runs-on: macos-26
+    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1)"
       - run: brew install xcodegen && xcodegen generate && xcodebuild -version
       - name: Build for iPad
         run: |
@@ -14,7 +16,7 @@ jobs:
           xcodebuild -project Nib.xcodeproj -scheme Nib -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD" 
           mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/Nib.app out/Payload/ && cd out && zip -qry Nib-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
-        with: { name: ipa, path: out/Nib-unsigned.ipa }
+        with: { name: "ipa-${{ matrix.mac }}", path: out/Nib-unsigned.ipa }
       - name: Look at the app
         run: |
           ID=$(xcrun simctl list devices available | grep -E "iPad Pro 11" | tail -1 | grep -oE "[0-9A-F-]{36}")
@@ -39,7 +41,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots
+          name: shots-${{ matrix.mac }}
           path: |
             out/shots
             look

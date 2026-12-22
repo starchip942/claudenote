@@ -36,15 +36,19 @@ enum Disk {
     }
 
     static func loadInk(_ id: String) -> PKDrawing {
-        queue.sync { (try? Data(contentsOf: inkURL(id))).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing() }
+        let data = queue.sync { try? Data(contentsOf: inkURL(id)) }
+        return data.flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
     }
 
     static func loadMarks(_ id: String) -> [Mark] {
-        queue.sync { (try? Data(contentsOf: marksURL(id))).flatMap { try? JSONDecoder().decode([Mark].self, from: $0) } ?? [] }
+        let data = queue.sync { try? Data(contentsOf: marksURL(id)) }
+        return data.flatMap { try? JSONDecoder().decode([Mark].self, from: $0) } ?? []
     }
 
     static func save(ink: PKDrawing, _ id: String) {
-        queue.async { try? ink.dataRepresentation().write(to: inkURL(id), options: .atomic) }
+        // Only file work goes on the queue. PencilKit may need the main thread, which could be waiting for us.
+        let data = ink.dataRepresentation()
+        queue.async { try? data.write(to: inkURL(id), options: .atomic) }
     }
 
     static func save(marks: [Mark], _ id: String) {
