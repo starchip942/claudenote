@@ -13,12 +13,21 @@ struct RootView: View {
     var body: some View {
         @Bindable var library = library
         ZStack {
-            LibraryView { n in session = Session(n, library: library) }
+            LibraryView(openPage: { n, page, query in
+                session = Session(n, library: library)
+                session?.pager.open(page, find: query)
+            }, open: { n in session = Session(n, library: library) })
             if let s = session {
                 EditorView(session: s) { session = nil }.id(s.id).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: session?.id)
+        // A PDF opened or shared from another app.
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            session?.pager.saveNow()
+            if let n = library.importPDFs([url], subject: nil) { session = Session(n, library: library) }
+        }
         .tint(Palette.accent)
         .alert("Something went wrong", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
             Button("OK") {}

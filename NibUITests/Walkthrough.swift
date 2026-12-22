@@ -46,7 +46,45 @@ final class Walkthrough: XCTestCase {
         sleep(2); shot("9-drawn")
         XCTAssertTrue(app.buttons["undo"].isEnabled)
         app.buttons["more"].tap(); sleep(1); shot("10-menu")
-        app.buttons["Add page here"].tap(); sleep(2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap(); sleep(1)
+        app.buttons["insert"].tap(); sleep(1); shot("10b-insert")
+        app.buttons["New page"].tap(); sleep(2)
+        app.buttons["bookmark"].tap()
         app.buttons["pages"].tap(); sleep(2); shot("11-pages")
+    }
+
+    func testTypingTapeAndSearch() {
+        app.launchArguments = ["-demo", "-open", "-fingerDraw"]
+        app.launch()
+        XCTAssertTrue(app.buttons["tool.tape"].waitForExistence(timeout: 20))
+        app.buttons["tool.tape"].tap()
+        let at = { (x: Double, y: Double) in self.app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        at(0.1, 0.6).press(forDuration: 0.05, thenDragTo: at(0.6, 0.6))
+        sleep(1)
+        app.buttons["tool.text"].tap()
+        at(0.15, 0.7).tap()
+        let field = app.textViews["text.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Diskriminant sifirsa kokler esit")
+        sleep(1); shot("12-typing")
+        at(0.8, 0.45).tap(); sleep(1)
+        XCTAssertFalse(field.exists)
+        shot("13-tape-and-text")
+        app.buttons["Back to notebooks"].tap(); sleep(1)
+        app.buttons["Search"].tap()
+        let box = app.searchFields.firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5))
+        box.tap(); box.typeText("diskriminant"); sleep(2); shot("14-search")
+    }
+
+    func testPDF() {
+        app.launchArguments = ["-demo", "-pdf"]
+        app.launch()
+        XCTAssertTrue(app.buttons["pages"].waitForExistence(timeout: 20))
+        sleep(2); shot("15-pdf")
+        app.buttons["bookmark"].tap()
+        app.swipeLeft(); sleep(1); shot("16-pdf-next")
+        app.buttons["pages"].tap(); sleep(2); shot("17-pdf-pages")
+        if app.buttons["Contents"].exists { app.buttons["Contents"].tap(); sleep(1); shot("18-pdf-contents") }
     }
 }

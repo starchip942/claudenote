@@ -1,5 +1,6 @@
 #if DEBUG
 import CoreText
+import PDFKit
 import PencilKit
 import UIKit
 
@@ -22,7 +23,34 @@ enum Demo {
             }
             Disk.finish()
         }
+        if CommandLine.arguments.contains("-pdf") { return library.importPDFs([samplePDF()], subject: nil) }
         return CommandLine.arguments.contains("-open") ? library.notebooks.last : nil
+    }
+
+    static func samplePDF() -> URL {
+        let url = URL.temporaryDirectory.appending(path: "Fizik fasikül.pdf")
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { ctx in
+            for (i, t) in ["Isı ve sıcaklık", "Hal değişimi", "Genleşme"].enumerated() {
+                ctx.beginPage()
+                (t as NSString).draw(at: CGPoint(x: 50, y: 60), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 24)])
+                for q in 0..<5 {
+                    ("\(i * 5 + q + 1). Kütlesi m olan bir cisme Q kadar ısı veriliyor. Cismin sıcaklığı Δt kadar arttığına göre öz ısısı kaçtır?" as NSString)
+                        .draw(in: CGRect(x: 50, y: 120 + q * 130, width: 495, height: 60), withAttributes: [.font: UIFont.systemFont(ofSize: 13)])
+                }
+            }
+        }
+        if let doc = PDFDocument(data: data) {
+            let root = PDFOutline()
+            for (i, t) in ["Isı ve sıcaklık", "Hal değişimi", "Genleşme"].enumerated() {
+                let o = PDFOutline()
+                o.label = t
+                o.destination = doc.page(at: i).map { PDFDestination(page: $0, at: CGPoint(x: 0, y: 842)) }
+                root.insertChild(o, at: i)
+            }
+            doc.outlineRoot = root
+            doc.write(to: url)
+        }
+        return url
     }
 
     /// Feeds a sample answer through the same path as a real one.

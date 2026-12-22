@@ -19,6 +19,10 @@ final class Library {
             let f = try JSONDecoder().decode(File.self, from: data)
             notebooks = f.notebooks
             subjects = f.subjects
+            // Deleted notebooks are kept for 30 days.
+            let limit = Date().addingTimeInterval(-30 * 86_400)
+            for n in notebooks where n.deleted.map({ $0 < limit }) == true { erase(n.id) }
+            Disk.tidyImages()
         } catch {
             // Never write over a list we couldn't read.
             let safe = Disk.root.appending(path: "library-\(Int(Date().timeIntervalSince1970)).json")
@@ -35,8 +39,12 @@ final class Library {
     func notebook(_ id: String) -> Notebook? { notebooks.first { $0.id == id } }
 
     func list(subject: String?) -> [Notebook] {
-        notebooks.filter { subject == nil || $0.subject == subject }.sorted { $0.updated > $1.updated }
+        notebooks.filter { $0.deleted == nil && (subject == nil || $0.subject == subject) }.sorted { $0.updated > $1.updated }
     }
+
+    var trash: [Notebook] { notebooks.filter { $0.deleted != nil }.sorted { $0.deleted! > $1.deleted! } }
+    func delete(_ id: String) { update(id, touch: false) { $0.deleted = Date() } }
+    func restore(_ id: String) { update(id, touch: false) { $0.deleted = nil } }
 
     @discardableResult
     func add(_ n: Notebook) -> Notebook { notebooks.append(n); save(); return n }
@@ -48,7 +56,8 @@ final class Library {
         save()
     }
 
-    func delete(_ id: String) {
+    /// Gone for good.
+    func erase(_ id: String) {
         guard let n = notebook(id) else { return }
         notebooks.removeAll { $0.id == id }
         save()
@@ -80,7 +89,7 @@ final class Library {
     func pageChanged(_ id: String) { previewVersion[id, default: 0] += 1 }
 
     /// Copies the PDF in and makes one page for each of its pages.
-    func importPDF(_ url: URL, subject: String?) -> Notebook? {
+    func pages(fromPDF url: URL) -> [PageInfo]? {
         let open = url.startAccessingSecurityScopedResource()
         defer { if open { url.stopAccessingSecurityScopedResource() } }
         let name = UUID().uuidString + ".pdf"
@@ -98,7 +107,17 @@ final class Library {
             if let s = doc.page(at: i).map(PDFPages.size), s.width > 0 { p.height = Double(PageInfo.width * s.height / s.width) }
             return p
         }
-        return add(Notebook(title: url.deletingPathExtension().lastPathComponent, subject: subject, pages: pages))
+        PageReader.readPDF(pages)
+        return pages
+    }
+
+    func importPDFs(_ urls: [URL], subject: String?) -> Notebook? {
+        var last: Notebook?
+        for url in urls {
+            guard let p = pages(fromPDF: url) else { continue }
+            last = add(Notebook(title: url.deletingPathExtension().lastPathComponent, subject: subject, pages: p))
+        }
+        return last
     }
 }
 

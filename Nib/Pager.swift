@@ -35,6 +35,7 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
     }
 
     @objc func saveNow() {
+        current?.readForSearch()
         for c in cache.values { c.save() }
         Disk.finish()
     }
@@ -53,6 +54,8 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
                 self.dataSource = self
             }
         }
+        c.isLast = { [weak self] in self?.pages.last?.id == p.id }
+        c.onTurn = { [weak self] d in self?.turn(d) }
         cache[p.id] = c
         return c
     }
@@ -67,8 +70,32 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
         landed()
     }
 
+    /// Pulling past the bottom or top of a page.
+    private func turn(_ d: Int) {
+        guard let c = current, let i = index(c) else { return }
+        if pages.indices.contains(i + d) {
+            show(i + d, animated: true)
+            current?.rest(atBottom: d < 0)
+        } else if d > 0, !c.isBlank { insertPage() }
+    }
+
+    func open(_ id: String, find query: String = "") {
+        guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        show(i, animated: false)
+        guard query.count > 1 else { return }
+        let p = pages[i]
+        Task {
+            let r = await Task.detached { Finder.place(query, on: p) }.value
+            if let r, current?.page.id == p.id { current?.reveal(r) }
+        }
+    }
+
+    private var left: PageController?
+
     private func landed() {
         guard let c = current else { return }
+        if let l = left, l !== c { l.readForSearch() }
+        left = c
         if let d = draft, d.id == c.page.id {
             draft = nil
             pages.append(d)
@@ -129,6 +156,15 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
         draft = nil
         show(i + 1, animated: true)
         return controller(p)
+    }
+
+    /// Puts PDF pages in after this one.
+    func insert(_ new: [PageInfo]) {
+        guard let c = current, let i = index(c), !new.isEmpty else { return }
+        library.update(notebookId) { $0.pages.insert(contentsOf: new, at: min(i + 1, $0.pages.count)) }
+        pages.insert(contentsOf: new, at: i + 1)
+        draft = nil
+        show(i + 1, animated: true)
     }
 
     /// Changes the lines under your writing. The writing stays.

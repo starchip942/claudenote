@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import VisionKit
 
 /// Everything that belongs to one open notebook.
 @MainActor
@@ -24,6 +26,11 @@ struct EditorView: View {
     @State private var renaming = false
     @State private var title = ""
     @State private var export: SharedFile?
+    @State private var searching = false
+    @State private var photos = false
+    @State private var photo: PhotosPickerItem?
+    @State private var scanning = false
+    @State private var addingPDF = false
 
     private var editor: Editor { session.editor }
     private var notebook: Notebook? { library.notebook(session.id) }
@@ -50,7 +57,7 @@ struct EditorView: View {
                         .animation(.easeOut(duration: 0.25), value: editor.writing)
                     Spacer(minLength: 0)
                     HStack(alignment: .bottom) {
-                        pageCounter.opacity(editor.writing ? 0 : 1).animation(.easeOut(duration: 0.25), value: editor.writing)
+                        HStack(spacing: 0) { pageCounter; bookmarkButton }.opacity(editor.writing ? 0 : 1).allowsHitTesting(!editor.writing).animation(.easeOut(duration: 0.25), value: editor.writing)
                         Spacer()
                         if asking {
                             ClaudePanel(tutor: session.tutor, editor: editor, pickArea: { asking = false; picking = true },
@@ -68,6 +75,22 @@ struct EditorView: View {
         .statusBarHidden()
         .sheet(isPresented: $overview) { PageOverview(notebookId: session.id, current: editor.index) { session.pager.reload(showing: $0) } }
         .sheet(isPresented: $settings) { SettingsView() }
+        .sheet(isPresented: $searching) {
+            SearchView(title: "Find in this notebook", notebooks: notebook.map { [$0] } ?? []) { h, q in if let p = h.page { session.pager.open(p.id, find: q) } }
+        }
+        .photosPicker(isPresented: $photos, selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                if let d = try? await item.loadTransferable(type: Data.self), let i = UIImage(data: d) { editor.page?.addPicture(i) }
+                else { library.problem = "That photo couldn't be loaded." }
+            }
+        }
+        .fullScreenCover(isPresented: $scanning) { Scanner { images in for i in images { editor.page?.addPicture(i) } }.ignoresSafeArea() }
+        .fileImporter(isPresented: $addingPDF, allowedContentTypes: [.pdf]) { r in
+            if case .success(let url) = r, let p = library.pages(fromPDF: url) { session.pager.insert(p) }
+        }
         .sheet(item: $editor.editing) { m in TextSheet(mark: m) { editor.page?.marks.put($0) } }
         .sheet(item: $export) { ShareSheet(items: [$0.url]) }
         .alert("Rename notebook", isPresented: $renaming) {
@@ -80,14 +103,16 @@ struct EditorView: View {
     // MARK: Top bar
 
     private var topBar: some View {
-        ZStack {
-            HStack(spacing: 8) {
-                BarButton("chevron.left", "Back to notebooks") { session.pager.saveNow(); session.tutor.reset(); close() }
-                Spacer()
-                claudeButton
-                moreMenu
+        HStack(spacing: 8) {
+            BarButton("chevron.left", "Back to notebooks") { editor.page?.marks.endTyping(); session.pager.saveNow(); session.tutor.reset(); close() }
+            Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                Toolbar(editor: editor) { insertMenu }
+                ScrollView(.horizontal, showsIndicators: false) { Toolbar(editor: editor) { insertMenu } }.clipShape(Capsule())
             }
-            Toolbar(editor: editor)
+            Spacer(minLength: 0)
+            claudeButton
+            moreMenu
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -107,15 +132,42 @@ struct EditorView: View {
         .accessibilityHint("Asks Claude about what's on your screen")
     }
 
+    private var insertMenu: some View {
+        Menu {
+            Button { photos = true } label: { Label("Photo", systemImage: "photo") }
+            if VNDocumentCameraViewController.isSupported { Button { scanning = true } label: { Label("Scan with camera", systemImage: "doc.viewfinder") } }
+            Button {
+                if let i = UIPasteboard.general.image { editor.page?.addPicture(i) }
+                else if let t = UIPasteboard.general.string, let page = editor.page {
+                    let v = page.visibleRect
+                    page.marks.put(Mark(kind: .note, origin: CGPoint(x: v.minX + 40, y: v.midY - 60), width: min(520, v.width - 80), steps: [Mark.Step(say: t)], byUser: true))
+                } else { library.problem = "There's no text or picture to paste." }
+            } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+            Divider()
+            Button { session.pager.insertPage() } label: { Label("New page", systemImage: "plus.rectangle.portrait") }
+            Button { addingPDF = true } label: { Label("PDF pages", systemImage: "doc.badge.plus") }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 18)).foregroundStyle(Palette.ink).frame(width: 40, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Add to page").accessibilityIdentifier("insert")
+    }
+
+    private var bookmarked: Bool { notebook.flatMap { $0.pages.indices.contains(editor.index) ? $0.pages[editor.index].isBookmarked : nil } ?? false }
+
     private var moreMenu: some View {
         Menu {
+            Button { session.pager.saveNow(); searching = true } label: { Label("Find in this notebook", systemImage: "magnifyingglass") }
             Button { title = notebook?.title ?? ""; renaming = true } label: { Label("Rename", systemImage: "character.cursor.ibeam") }
             if editor.page?.page.pdf == nil {
                 Menu {
                     ForEach(Paper.allCases) { p in Button(p.name) { session.pager.setPaper(p) } }
                 } label: { Label("Paper", systemImage: "square.grid.3x3") }
             }
-            Button { session.pager.insertPage() } label: { Label("Add page here", systemImage: "plus.rectangle.portrait") }
+            Toggle(isOn: Binding(get: { editor.ruler }, set: { editor.ruler = $0 })) { Label("Ruler", systemImage: "ruler") }
+            Menu {
+                Button("Open all") { editor.page?.marks.setAllTape(open: true) }
+                Button("Cover all") { editor.page?.marks.setAllTape(open: false) }
+            } label: { Label("Tape on this page", systemImage: "rectangle.on.rectangle.slash") }
             Button {
                 session.pager.saveNow()
                 guard let n = notebook else { return }
@@ -151,6 +203,16 @@ struct EditorView: View {
         .accessibilityLabel("Page \(editor.index + 1) of \(editor.count). Show all pages")
         .accessibilityIdentifier("pages")
     }
+
+    private var bookmarkButton: some View {
+        Button { let i = editor.index; library.update(session.id, touch: false) { if $0.pages.indices.contains(i) { $0.pages[i].bookmarked = !$0.pages[i].isBookmarked } } } label: {
+            Image(systemName: bookmarked ? "bookmark.fill" : "bookmark").font(.system(size: 15, weight: .medium))
+                .foregroundStyle(bookmarked ? Palette.accent : Palette.quiet)
+                .frame(width: 36, height: 36).background(Palette.surface, in: Circle()).overlay(Circle().strokeBorder(Palette.line, lineWidth: 1))
+                .padding(4).contentShape(Rectangle())
+        }
+        .accessibilityLabel(bookmarked ? "Remove bookmark" : "Bookmark this page").accessibilityIdentifier("bookmark")
+    }
 }
 
 struct SharedFile: Identifiable { let id = UUID(); let url: URL }
@@ -182,8 +244,33 @@ struct BarButton: View {
 
 // MARK: - Toolbar
 
-struct Toolbar: View {
+/// The system document scanner, which finds the paper's edges and flattens it.
+struct Scanner: UIViewControllerRepresentable {
+    let done: ([UIImage]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
+        let c = VNDocumentCameraViewController()
+        c.delegate = context.coordinator
+        return c
+    }
+    func updateUIViewController(_ c: VNDocumentCameraViewController, context: Context) {}
+
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        let owner: Scanner
+        init(_ o: Scanner) { owner = o }
+        func documentCameraViewController(_ c: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+            owner.done((0..<scan.pageCount).map(scan.imageOfPage))
+            owner.dismiss()
+        }
+        func documentCameraViewControllerDidCancel(_ c: VNDocumentCameraViewController) { owner.dismiss() }
+        func documentCameraViewController(_ c: VNDocumentCameraViewController, didFailWithError error: Error) { owner.dismiss() }
+    }
+}
+
+struct Toolbar<Insert: View>: View {
     @Bindable var editor: Editor
+    @ViewBuilder let insert: () -> Insert
     @State private var options: Tool?
     @State private var colorSlot: Int?
 
@@ -194,6 +281,8 @@ struct Toolbar: View {
             tool(.eraser, "eraser", "Eraser")
             tool(.lasso, "lasso", "Select")
             tool(.text, "textformat", "Text")
+            tool(.tape, "rectangle.fill", "Tape")
+            insert()
             if editor.tool == .pen || editor.tool == .highlighter {
                 rule
                 ForEach(0..<3, id: \.self) { swatch($0) }
@@ -282,6 +371,7 @@ struct ToolOptions: View {
             case .highlighter:
                 sample(width: settings.markerWidth, color: settings.markerColors[settings.markerColor], opacity: 0.6)
                 Slider(value: $settings.markerWidth, in: 10...50) { Text("Thickness") }
+                Toggle("Straighten along text", isOn: $settings.straightMarker).font(.system(size: 16))
             default:
                 Picker("Eraser", selection: $settings.eraseWhole) { Text("Whole stroke").tag(true); Text("Only what I touch").tag(false) }.pickerStyle(.segmented)
                 if !settings.eraseWhole { Slider(value: $settings.eraserWidth, in: 8...80) { Text("Size") } }

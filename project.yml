@@ -12,6 +12,18 @@ targets:
     type: application
     platform: iOS
     sources: [Nib]
+    info:
+      path: Nib/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            LSHandlerRank: Alternate
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes: [com.adobe.pdf]
+        LSSupportsOpeningDocumentsInPlace: false
+        NSCameraUsageDescription: Used to scan paper into your notebook.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hydrolabs.nib

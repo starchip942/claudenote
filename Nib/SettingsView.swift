@@ -5,6 +5,7 @@ struct SettingsView: View {
     @State private var key = Keychain.key
     @AppStorage("model") private var model = ClaudeModel.opus.rawValue
     @AppStorage("teachingNotes") private var notes = ""
+    @AppStorage("scratchOut") private var scratch = true
 
     var body: some View {
         NavigationStack {
@@ -39,6 +40,8 @@ struct SettingsView: View {
                 Section("Apple Pencil") {
                     LabeledContent("Squeeze", value: "Eraser, then back to your pen")
                     LabeledContent("Double-tap", value: "Undo")
+                    LabeledContent("Hold still after drawing a shape", value: "Straightens it")
+                    Toggle("Scratch over writing to erase it", isOn: $scratch)
                 }
             }
             .navigationTitle("Settings")

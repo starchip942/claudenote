@@ -77,16 +77,27 @@ enum MarkRenderer {
         var height: CGFloat { switch self { case .say(_, let h), .calc(_, let h): h } }
     }
 
-    static func color(_ m: Mark) -> UIColor { m.byUser ? UIColor(hex: "#18222D") : Palette.claudeUI }
+    static func color(_ m: Mark) -> UIColor { m.byUser ? UIColor(hex: m.color ?? "#18222D") : Palette.claudeUI }
+
+    private static let pictures = NSCache<NSString, UIImage>()
+    private static func picture(_ name: String) -> UIImage? {
+        if let i = pictures.object(forKey: name as NSString) { return i }
+        guard let i = UIImage(contentsOfFile: Disk.imageURL(name).path) else { return nil }
+        pictures.setObject(i, forKey: name as NSString)
+        return i
+    }
+
+    static let textInset: CGFloat = 12
+    static func textFont(_ m: Mark, zoom: CGFloat = 1) -> UIFont { .systemFont(ofSize: 21 * m.scale * zoom, weight: m.bold == true ? .bold : .regular) }
 
     private static func rows(_ m: Mark) -> [Row] {
-        let inner = max(40, m.width - pad * 2 * m.scale), body = 21 * m.scale
+        let inner = max(40, m.width - pad * 2 * m.scale)
         let para = NSMutableParagraphStyle()
         para.lineSpacing = 2 * m.scale
         var out: [Row] = []
         for s in m.steps {
             if !s.say.isEmpty {
-                let t = NSAttributedString(string: s.say, attributes: [.font: UIFont.systemFont(ofSize: body, weight: .regular), .foregroundColor: color(m), .paragraphStyle: para])
+                let t = NSAttributedString(string: s.say, attributes: [.font: textFont(m), .foregroundColor: color(m), .paragraphStyle: para])
                 let h = t.boundingRect(with: CGSize(width: inner, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height
                 out.append(.say(t, ceil(h) + 6 * m.scale))
             }
@@ -108,6 +119,10 @@ enum MarkRenderer {
     static func bounds(_ m: Mark) -> CGRect {
         switch m.kind {
         case .note: return noteBounds(m)
+        case .image: return CGRect(x: m.origin.x, y: m.origin.y, width: m.width, height: m.width * (m.aspect ?? 1))
+        case .tape:
+            guard m.points.count > 1 else { return .zero }
+            return CGRect(from: m.points[0], to: m.points[1])
         case .hint: return m.revealed ? noteBounds(m) : CGRect(origin: m.origin, size: CGSize(width: 92 * m.scale, height: 40 * m.scale))
         case .label:
             let b = labelBox(m)
@@ -130,6 +145,25 @@ enum MarkRenderer {
         defer { UIGraphicsPopContext() }
         switch m.kind {
         case .note: drawNote(m, cg, progress)
+        case .image:
+            if let f = m.file { picture(f)?.draw(in: bounds(m)) }
+        case .tape:
+            let r = bounds(m), shape = UIBezierPath(roundedRect: r, cornerRadius: 3)
+            let tint = UIColor(hex: m.color ?? "#F3C969")
+            if m.revealed {
+                tint.withAlphaComponent(0.14).setFill(); shape.fill()
+                tint.setStroke(); shape.lineWidth = 1.5; shape.stroke()
+            } else {
+                tint.setFill(); shape.fill()
+                cg.saveGState()
+                shape.addClip()
+                UIColor.white.withAlphaComponent(0.22).setStroke()
+                cg.setLineWidth(7)
+                var x = r.minX - r.height
+                while x < r.maxX { cg.move(to: CGPoint(x: x, y: r.maxY)); cg.addLine(to: CGPoint(x: x + r.height, y: r.minY)); x += 22 }
+                cg.strokePath()
+                cg.restoreGState()
+            }
         case .hint:
             if m.revealed { drawNote(m, cg, progress) } else {
                 let r = bounds(m)
