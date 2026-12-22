@@ -85,19 +85,23 @@ enum Demo {
                 var pts: [CGPoint] = [], last = CGPoint.zero
                 func add(_ q: CGPoint) { pts.append(CGPoint(x: p.x + at[i].x + q.x, y: p.y + size - q.y)); last = q }
                 func flush() { if pts.count > 1 { out.append(stroke(pts)) }; pts = [] }
-                path.applyWithBlock { e in
+                func mix(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+                    CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+                }
+                func quad(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint { mix(mix(a, c, t), mix(c, b, t), t) }
+                path.applyWithBlock { (e: UnsafePointer<CGPathElement>) -> Void in
                     let q = e.pointee.points
                     switch e.pointee.type {
                     case .moveToPoint: flush(); add(q[0])
                     case .addLineToPoint: add(q[0])
                     case .addQuadCurveToPoint:
-                        let a = last, c = q[0], b = q[1]
-                        for k in 1...5 { let t = CGFloat(k) / 5, u = 1 - t; add(CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)) }
+                        let a = last
+                        for k in 1...5 { add(quad(a, q[0], q[1], CGFloat(k) / 5)) }
                     case .addCurveToPoint:
-                        let a = last, c = q[0], d = q[1], b = q[2]
+                        let a = last
                         for k in 1...6 {
-                            let t = CGFloat(k) / 6, u = 1 - t
-                            add(CGPoint(x: u * u * u * a.x + 3 * u * u * t * c.x + 3 * u * t * t * d.x + t * t * t * b.x, y: u * u * u * a.y + 3 * u * u * t * c.y + 3 * u * t * t * d.y + t * t * t * b.y))
+                            let t = CGFloat(k) / 6
+                            add(mix(quad(a, q[0], q[1], t), quad(q[0], q[1], q[2], t), t))
                         }
                     default: flush()
                     }
